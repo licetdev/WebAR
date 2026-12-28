@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#fff4d6">
+    <meta
+      name="description"
+      content="Descubre La abejita chiquitita en una experiencia de realidad aumentada."
+    >
+    <title>La abejita chiquitita | WebAR</title>
+    <link rel="stylesheet" href="../css/style.css">
+    <script src="https://aframe.io/releases/1.5.0/aframe.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/mind-ar@1.2.5/dist/mindar-image-aframe.prod.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+    <script src="../js/main.js" defer></script>
+  </head>
+  <body>
+    <main class="app">
+      <section class="welcome-screen" id="welcome-screen" aria-labelledby="page-title">
+        <div class="welcome-card">
+          <div class="welcome-copy">
+            <p class="eyebrow"><span aria-hidden="true">🐝</span> Una sorpresa para ti</p>
+            <h1 id="page-title">La abejita<br><span>chiquitita</span></h1>
+            <img
+              class="cover-preview"
+              src="../assets/images/abejita.jpg"
+              alt="La abejita chiquitita entre flores"
+            >
+            <p class="intro">¡Descubre una experiencia mágica con realidad aumentada!</p>
+            <p class="welcome-status" id="welcome-status" role="status" aria-live="polite">
+              Al iniciar, el navegador solicitará permiso para utilizar la cámara.
+            </p>
+            <button class="button button-primary" id="start-button" type="button">
+              <span aria-hidden="true">✨</span> Iniciar experiencia AR
+            </button>
+          </div>
+
+          <aside class="qr-card" aria-labelledby="qr-title">
+            <h2 id="qr-title">Tu aventura también te espera en el celular</h2>
+            <div class="qr-frame">
+              <div
+                class="qr-code"
+                id="qr-code"
+                role="img"
+                aria-label="Código QR para abrir esta aplicación"
+              ></div>
+            </div>
+            <p class="qr-copy">
+              Escanea este código con otro dispositivo para abrir la experiencia en tu celular
+            </p>
+            <p class="qr-status" id="qr-status" role="status" aria-live="polite">
+              Preparando el código QR…
+            </p>
+          </aside>
+        </div>
+        <p class="footer-note">Un pequeño vuelo lleno de alegría <span aria-hidden="true">🌼</span></p>
+      </section>
+
+      <section class="ar-screen" id="ar-screen" aria-label="Realidad aumentada" hidden>
+        <div class="camera-frame">
+          <a-scene
+            id="ar-scene"
+            class="ar-scene"
+            mindar-image="imageTargetSrc: ../targets.mind; autoStart: false; uiScanning: no; uiLoading: no; maxTrack: 1"
+            renderer="colorManagement: true"
+            color-space="sRGB"
+            embedded
+            vr-mode-ui="enabled: false"
+            device-orientation-permission-ui="enabled: false"
+          >
+            <a-assets>
+              <video
+                id="bee-video"
+                src="../assets/videos/Abejita%20Chiquitita%20%F0%9F%90%9D%20Canciones%20Infantiles%20_%20Plim%20Plim.mp4"
+                preload="metadata"
+                playsinline
+                webkit-playsinline
+                muted
+                crossorigin="anonymous"
+              ></video>
+            </a-assets>
+            <a-camera position="0 0 0" look-controls="enabled: false"></a-camera>
+            <a-entity id="card-target" mindar-image-target="targetIndex: 0">
+              <a-video
+                id="bee-video-plane"
+                src="#bee-video"
+                position="0 0 0"
+                width="1"
+                height="0.5625"
+                visible="false"
+              ></a-video>
+            </a-entity>
+          </a-scene>
+        </div>
+
+        <header class="ar-header">
+          <p class="brand"><span aria-hidden="true">🐝</span> La abejita chiquitita</p>
+          <button class="button button-exit" id="exit-button" type="button">Volver</button>
+        </header>
+
+        <p class="scan-hint" id="scan-hint" role="status" aria-live="polite">
+          <span class="scan-icon" aria-hidden="true">⌖</span>
+          <span id="scan-message">Apunta hacia la tarjeta digital</span>
+        </p>
+
+        <div class="player-panel" aria-label="Controles del video">
+          <p class="player-title">Tu sorpresa está lista <span aria-hidden="true">🌼</span></p>
+          <div class="player-controls">
+            <button class="button button-control" id="play-button" type="button" disabled>
+              Reproducir
+            </button>
+            <button class="button button-control" id="restart-button" type="button" disabled>
+              Volver a empezar
+            </button>
+            <button class="button button-control button-sound" id="sound-button" type="button" disabled>
+              Activar sonido
+            </button>
+          </div>
+          <p class="player-status" id="player-status" aria-live="polite">
+            Esperando a reconocer la tarjeta…
+          </p>
+        </div>
+      </section>
+    </main>
+  </body>
+</html>
