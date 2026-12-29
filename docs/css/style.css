@@ -267,7 +267,10 @@ h1 span {
   inset: 0;
   width: 100%;
   height: 100%;
-  background: #171b18;
+  background:
+    radial-gradient(ellipse at 50% 45%, rgba(80, 111, 63, 0.3), transparent 40%),
+    radial-gradient(ellipse at 12% 90%, rgba(245, 167, 184, 0.14), transparent 28%),
+    #171b18;
 }
 
 .ar-scene {
@@ -287,6 +290,55 @@ h1 span {
 .ar-scene .a-enter-vr,
 .ar-scene .a-orientation-modal {
   display: none !important;
+}
+
+.simulated-scan {
+  position: absolute;
+  z-index: 2;
+  inset: 52px 0 96px;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 14px;
+  pointer-events: none;
+}
+
+.simulated-scan-card {
+  position: relative;
+  width: min(72vw, 360px);
+  overflow: hidden;
+  border: 4px solid rgba(255, 216, 77, 0.9);
+  border-radius: 17px;
+  background: #fff;
+  box-shadow: 0 16px 42px rgba(0, 0, 0, 0.4);
+}
+
+.simulated-scan-card img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+}
+
+.simulated-scan-line {
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  height: 4px;
+  background: var(--yellow);
+  box-shadow: 0 0 16px 4px rgba(255, 216, 77, 0.75);
+  animation: simulated-scan-sweep 1.5s ease-in-out infinite alternate;
+}
+
+.simulated-scan p {
+  margin: 0;
+  padding: 8px 14px;
+  border-radius: 999px;
+  background: rgba(25, 30, 43, 0.85);
+  color: #fff4d6;
+  font-size: 0.9rem;
+  font-weight: 700;
 }
 
 .ar-header {
@@ -434,6 +486,10 @@ h1 span {
     padding-left: 68px;
   }
 
+  .simulated-scan-card {
+    width: min(82vw, 340px);
+  }
+
   .player-panel {
     padding: 5px 6px;
   }
@@ -454,4 +510,18 @@ h1 span {
     transition-duration: 0.01ms !important;
   }
 
+  .simulated-scan-line {
+    animation: none;
+  }
+
+}
+
+@keyframes simulated-scan-sweep {
+  from {
+    top: 0;
+  }
+
+  to {
+    top: calc(100% - 4px);
+  }
 }

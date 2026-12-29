@@ -1,6 +1,8 @@
 "use strict";
 
 const PUBLIC_APP_URL = "";
+const SIMULATED_SCAN_DURATION_MS = 8000;
+const isQrEntry = new URLSearchParams(window.location.search).get("source") === "qr";
 
 const welcomeScreen = document.querySelector("#welcome-screen");
 const arScreen = document.querySelector("#ar-screen");
@@ -9,9 +11,12 @@ const exitButton = document.querySelector("#exit-button");
 const welcomeStatus = document.querySelector("#welcome-status");
 const qrCodeElement = document.querySelector("#qr-code");
 const qrStatus = document.querySelector("#qr-status");
+const scanExplanation = document.querySelector("#scan-explanation");
 const playerStatus = document.querySelector("#player-status");
 const arScene = document.querySelector("#ar-scene");
 const targetAnchor = document.querySelector("#target-anchor");
+const simulationContent = document.querySelector("#simulation-content");
+const simulatedScan = document.querySelector("#simulated-scan");
 const playButton = document.querySelector("#play-button");
 const restartButton = document.querySelector("#restart-button");
 const soundButton = document.querySelector("#sound-button");
@@ -20,6 +25,8 @@ const video = document.querySelector("#bee-video");
 let starting = false;
 let scannerStarted = false;
 let targetDetected = false;
+let simulationActive = false;
+let scanTimer = null;
 let startAttempt = 0;
 let mindarSystem = null;
 let cancelStartWait = null;
@@ -64,9 +71,10 @@ function renderWelcomeQr() {
   qrCodeElement.replaceChildren();
 
   try {
-    const publicUrl = getPublicAppUrl();
+    const qrUrl = new URL(getPublicAppUrl());
+    qrUrl.searchParams.set("source", "qr");
     new window.QRCode(qrCodeElement, {
-      text: publicUrl,
+      text: qrUrl.href,
       width: 224,
       height: 224,
       colorDark: "#252525",
@@ -91,6 +99,16 @@ function renderWelcomeQr() {
     setMessage(qrStatus, error.message || "No se pudo generar el código QR.", true);
     console.error("No se pudo generar el código QR:", error);
   }
+}
+
+function renderWelcomeInstructions() {
+  scanExplanation.textContent = isQrEntry
+    ? "Apunta la cámara trasera a la portada. Cuando MindAR la reconozca, el video aparecerá sobre ella en este celular."
+    : "En este acceso, el escaneo se simula y la portada con el video tendrá movimiento de realidad aumentada. Para escanear una portada real, abre el QR con tu celular.";
+}
+
+function canControlVideo() {
+  return targetDetected || simulationActive;
 }
 
 function setControlsEnabled(enabled) {
@@ -220,7 +238,7 @@ function getStartupErrorMessage(error) {
 }
 
 async function startExperience() {
-  if (starting || scannerStarted) {
+  if (starting || scannerStarted || simulationActive || scanTimer !== null) {
     return;
   }
 
@@ -231,24 +249,12 @@ async function startExperience() {
   setMessage(welcomeStatus, "", false);
 
   try {
-    if (!window.isSecureContext && !isLocalAddress(window.location.hostname)) {
-      throw new Error("La cámara requiere HTTPS.");
-    }
-    if (!navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== "function") {
-      throw new Error("Este navegador no permite acceder a la cámara.");
-    }
     if (!window.AFRAME) {
       throw new Error("No se pudo cargar A-Frame. Revisa tu conexión e inténtalo de nuevo.");
     }
 
-    await verifyTargetFile();
     await waitForVideoMetadata();
     await waitForSceneLoad();
-
-    mindarSystem = arScene.systems["mindar-image-system"];
-    if (!mindarSystem) {
-      throw new Error("No se pudo preparar MindAR para reconocer la portada.");
-    }
 
     welcomeScreen.hidden = true;
     arScreen.hidden = false;
@@ -258,24 +264,47 @@ async function startExperience() {
       arScene.resize();
     }
     targetDetected = false;
+    simulationActive = false;
+    simulationContent.setAttribute("visible", false);
     setControlsEnabled(false);
-    setMessage(playerStatus, "Permite el acceso a la cámara y apunta hacia la portada de la tarjeta.", false);
 
-    await waitForMindarReady();
-    if (currentAttempt !== startAttempt || arScreen.hidden) {
-      await mindarSystem.stop();
-      return;
+    if (!isQrEntry) {
+      simulatedScan.hidden = false;
+      setMessage(playerStatus, "Escaneo automático de la portada en curso…", false);
+      scanTimer = window.setTimeout(completeSimulatedScan, SIMULATED_SCAN_DURATION_MS);
+    } else {
+      if (!window.isSecureContext && !isLocalAddress(window.location.hostname)) {
+        throw new Error("La cámara requiere HTTPS.");
+      }
+      if (!navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== "function") {
+        throw new Error("Este navegador no permite acceder a la cámara.");
+      }
+
+      await verifyTargetFile();
+      mindarSystem = arScene.systems["mindar-image-system"];
+      if (!mindarSystem) {
+        throw new Error("No se pudo preparar MindAR para reconocer la portada.");
+      }
+
+      simulatedScan.hidden = true;
+      setMessage(playerStatus, "Permite el acceso a la cámara y apunta hacia la portada de la tarjeta.", false);
+      await waitForMindarReady();
+      if (currentAttempt !== startAttempt || arScreen.hidden) {
+        if (scannerStarted) {
+          await stopScanner();
+        }
+        return;
+      }
+
+      setMessage(playerStatus, "Cámara activa. Apunta hacia la portada de la tarjeta.", false);
     }
-
-    scannerStarted = true;
-    setMessage(playerStatus, "Cámara activa. Apunta hacia la portada de la tarjeta.", false);
   } catch (error) {
     if (currentAttempt === startAttempt) {
       arScreen.hidden = false;
       welcomeScreen.hidden = true;
       setControlsEnabled(false);
-      setMessage(playerStatus, getStartupErrorMessage(error), true);
-      console.error("No se pudo iniciar el escaneo de la portada:", error);
+      setMessage(playerStatus, isQrEntry ? getStartupErrorMessage(error) : error.message, true);
+      console.error("No se pudo iniciar la experiencia:", error);
     }
   } finally {
     if (currentAttempt === startAttempt) {
@@ -283,6 +312,39 @@ async function startExperience() {
       startButton.disabled = false;
       exitButton.disabled = false;
     }
+  }
+}
+
+async function completeSimulatedScan() {
+  scanTimer = null;
+  if (arScreen.hidden) {
+    return;
+  }
+
+  simulatedScan.hidden = true;
+  simulationContent.setAttribute("visible", true);
+  simulationActive = true;
+  video.muted = true;
+  video.currentTime = 0;
+  setControlsEnabled(true);
+  setMessage(playerStatus, "Escaneo simulado completado. La portada y el video se muestran como AR.", false);
+
+  try {
+    await video.play();
+    if (!simulationActive) {
+      video.pause();
+      return;
+    }
+    setMessage(playerStatus, "Video en movimiento, reproduciéndose sin sonido.", false);
+  } catch (error) {
+    if (simulationActive) {
+      setMessage(playerStatus, "Pulsa Reproducir para iniciar el video.", true);
+    }
+    console.warn("El navegador bloqueó la reproducción automática del video:", error);
+  }
+
+  if (simulationActive) {
+    updatePlayButton();
   }
 }
 
@@ -300,10 +362,17 @@ async function exitExperience() {
   starting = false;
   startButton.disabled = false;
   exitButton.disabled = false;
+  if (scanTimer !== null) {
+    window.clearTimeout(scanTimer);
+    scanTimer = null;
+  }
   if (cancelStartWait) {
     cancelStartWait();
   }
   targetDetected = false;
+  simulationActive = false;
+  simulatedScan.hidden = true;
+  simulationContent.setAttribute("visible", false);
   video.pause();
   if (video.readyState > HTMLMediaElement.HAVE_NOTHING) {
     video.currentTime = 0;
@@ -368,14 +437,14 @@ targetAnchor.addEventListener("targetFound", handleTargetFound);
 targetAnchor.addEventListener("targetLost", handleTargetLost);
 
 playButton.addEventListener("click", async () => {
-  if (!targetDetected) {
+  if (!canControlVideo()) {
     return;
   }
 
   if (video.paused) {
     try {
       await video.play();
-      if (targetDetected) {
+      if (canControlVideo()) {
         setMessage(playerStatus, video.muted ? "Video reproduciéndose sin sonido." : "Video reproduciéndose con sonido.", false);
       }
     } catch (error) {
@@ -391,7 +460,7 @@ playButton.addEventListener("click", async () => {
 });
 
 restartButton.addEventListener("click", async () => {
-  if (!targetDetected) {
+  if (!canControlVideo()) {
     return;
   }
 
@@ -407,7 +476,7 @@ restartButton.addEventListener("click", async () => {
 });
 
 soundButton.addEventListener("click", async () => {
-  if (!targetDetected) {
+  if (!canControlVideo()) {
     return;
   }
 
@@ -416,7 +485,7 @@ soundButton.addEventListener("click", async () => {
     video.volume = 1;
     try {
       await video.play();
-      if (!targetDetected) {
+      if (!canControlVideo()) {
         video.pause();
         return;
       }
@@ -437,7 +506,11 @@ soundButton.addEventListener("click", async () => {
 video.addEventListener("play", updatePlayButton);
 video.addEventListener("pause", updatePlayButton);
 video.addEventListener("ended", () => {
-  setMessage(playerStatus, "Video finalizado. Puedes volver a empezar mientras la portada siga detectada.", false);
+  setMessage(
+    playerStatus,
+    simulationActive ? "Video finalizado. Puedes volver a empezar." : "Video finalizado. Puedes volver a empezar mientras la portada siga detectada.",
+    false
+  );
   updatePlayButton();
 });
 video.addEventListener("error", () => {
@@ -458,11 +531,17 @@ arScene.addEventListener("arReady", () => {
 });
 
 window.addEventListener("pagehide", () => {
+  if (scanTimer !== null) {
+    window.clearTimeout(scanTimer);
+    scanTimer = null;
+  }
+  video.pause();
   stopScanner().catch((error) => {
     console.error("No se pudo liberar la cámara al cerrar la página:", error);
   });
 });
 
+renderWelcomeInstructions();
 video.muted = true;
 setControlsEnabled(false);
 updatePlayButton();
