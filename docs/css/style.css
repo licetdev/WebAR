@@ -136,6 +136,10 @@ h1 span {
   line-height: 1.45;
 }
 
+.welcome-status:empty {
+  display: none;
+}
+
 .welcome-status.is-error {
   color: #a63343;
 }
