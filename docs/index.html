@@ -10,8 +10,6 @@
     >
     <title>La abejita chiquitita | WebAR</title>
     <link rel="stylesheet" href="css/style.css">
-    <script src="https://aframe.io/releases/1.5.0/aframe.min.js"></script>
-    <script src="https://cdn.jsdelivr.net/npm/mind-ar@1.2.5/dist/mindar-image-aframe.prod.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
     <script src="js/main.js" defer></script>
   </head>
@@ -28,8 +26,12 @@
               alt="La abejita chiquitita entre flores"
             >
             <p class="intro">¡Descubre una experiencia mágica con realidad aumentada!</p>
+            <p class="scan-explanation">
+              Al ingresar desde el QR, identifica la portada de la abejita: la aplicación simulará su escaneo durante
+              8 segundos y luego mostrará el video. No se activa la cámara ni se reconoce una tarjeta real.
+            </p>
             <p class="welcome-status" id="welcome-status" role="status" aria-live="polite">
-              Al iniciar, el navegador solicitará permiso para utilizar la cámara.
+              La simulación no utiliza la cámara del dispositivo.
             </p>
             <button class="button button-primary" id="start-button" type="button">
               <span aria-hidden="true">✨</span> Iniciar experiencia AR
@@ -57,52 +59,44 @@
         <p class="footer-note">Un pequeño vuelo lleno de alegría <span aria-hidden="true">🌼</span></p>
       </section>
 
-      <section class="ar-screen" id="ar-screen" aria-label="Realidad aumentada" hidden>
-        <div class="camera-frame">
-          <a-scene
-            id="ar-scene"
-            class="ar-scene"
-            mindar-image="imageTargetSrc: targets.mind; autoStart: false; uiScanning: no; uiLoading: no; maxTrack: 1"
-            renderer="colorManagement: true"
-            color-space="sRGB"
-            embedded
-            vr-mode-ui="enabled: false"
-            device-orientation-permission-ui="enabled: false"
-          >
-            <a-assets>
-              <video
-                id="bee-video"
-                src="assets/videos/Abejita%20Chiquitita%20%F0%9F%90%9D%20Canciones%20Infantiles%20_%20Plim%20Plim.mp4"
-                preload="metadata"
-                playsinline
-                webkit-playsinline
-                muted
-                crossorigin="anonymous"
-              ></video>
-            </a-assets>
-            <a-camera position="0 0 0" look-controls="enabled: false"></a-camera>
-            <a-entity id="card-target" mindar-image-target="targetIndex: 0">
-              <a-video
-                id="bee-video-plane"
-                src="#bee-video"
-                position="0 0 0"
-                width="1"
-                height="0.5625"
-                visible="false"
-              ></a-video>
-            </a-entity>
-          </a-scene>
-        </div>
-
+      <section class="ar-screen" id="ar-screen" aria-label="Demostración de realidad aumentada" hidden>
         <header class="ar-header">
-          <p class="brand"><span aria-hidden="true">🐝</span> La abejita chiquitita</p>
+          <p class="brand">
+            <span><span aria-hidden="true">🐝</span> La abejita chiquitita</span>
+           
+          </p>
           <button class="button button-exit" id="exit-button" type="button">Volver</button>
         </header>
 
-        <p class="scan-hint" id="scan-hint" role="status" aria-live="polite">
-          <span class="scan-icon" aria-hidden="true">⌖</span>
-          <span id="scan-message">Apunta hacia la tarjeta digital</span>
-        </p>
+        <div class="ar-stage">
+          <div class="scanner-guide" id="scanner-guide" aria-hidden="true" hidden>
+            <div class="scanner-frame">
+              <span class="scanner-corner scanner-corner-top-left"></span>
+              <span class="scanner-corner scanner-corner-top-right"></span>
+              <span class="scanner-corner scanner-corner-bottom-left"></span>
+              <span class="scanner-corner scanner-corner-bottom-right"></span>
+              <div class="scanner-reference">
+                <div class="scan-image">
+                  <img src="assets/images/abejita.jpg" alt="">
+                  <span class="scan-beam"></span>
+                </div>
+                <span>Bienvenidos</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="video-demo" id="video-demo" hidden>
+            <video
+              id="bee-video"
+              src="assets/videos/Abejita%20Chiquitita%20%F0%9F%90%9D%20Canciones%20Infantiles%20_%20Plim%20Plim.mp4"
+              preload="metadata"
+              playsinline
+              webkit-playsinline
+              muted
+              aria-label="Video de La abejita chiquitita"
+            ></video>
+          </div>
+        </div>
 
         <div class="player-panel" aria-label="Controles del video">
           <p class="player-title">Tu sorpresa está lista <span aria-hidden="true">🌼</span></p>

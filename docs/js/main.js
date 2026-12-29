@@ -1,6 +1,7 @@
 "use strict";
 
 const PUBLIC_APP_URL = "";
+const SIMULATED_SCAN_DURATION_MS = 8000;
 
 const welcomeScreen = document.querySelector("#welcome-screen");
 const arScreen = document.querySelector("#ar-screen");
@@ -9,20 +10,17 @@ const exitButton = document.querySelector("#exit-button");
 const welcomeStatus = document.querySelector("#welcome-status");
 const qrCodeElement = document.querySelector("#qr-code");
 const qrStatus = document.querySelector("#qr-status");
-const scanMessage = document.querySelector("#scan-message");
 const playerStatus = document.querySelector("#player-status");
+const scannerGuide = document.querySelector("#scanner-guide");
+const videoDemo = document.querySelector("#video-demo");
 const playButton = document.querySelector("#play-button");
 const restartButton = document.querySelector("#restart-button");
 const soundButton = document.querySelector("#sound-button");
-const scene = document.querySelector("#ar-scene");
-const target = document.querySelector("#card-target");
 const video = document.querySelector("#bee-video");
-const videoPlane = document.querySelector("#bee-video-plane");
 
-const markerAspectRatio = 1024 / 576;
-let mindarSystem = null;
-let markerVisible = false;
 let starting = false;
+let experienceActive = false;
+let scanTimer = null;
 
 function setMessage(element, message, isError) {
   element.textContent = message;
@@ -107,52 +105,6 @@ function updateSoundButton() {
   soundButton.textContent = video.muted ? "Activar sonido" : "Silenciar";
 }
 
-function fitVideoToMarker() {
-  if (!video.videoWidth || !video.videoHeight) {
-    return;
-  }
-
-  const videoAspectRatio = video.videoWidth / video.videoHeight;
-  let width = 1;
-  let height = 1 / markerAspectRatio;
-
-  if (videoAspectRatio > markerAspectRatio) {
-    height = width / videoAspectRatio;
-  } else {
-    width = height * videoAspectRatio;
-  }
-
-  videoPlane.setAttribute("width", width);
-  videoPlane.setAttribute("height", height);
-}
-
-function handleTargetFound() {
-  markerVisible = true;
-  videoPlane.setAttribute("visible", true);
-  setControlsEnabled(true);
-  setMessage(scanMessage, "¡Tarjeta reconocida! Pulsa Reproducir para iniciar el video.", false);
-  setMessage(playerStatus, "El video aparecerá sobre la tarjeta.", false);
-}
-
-function handleTargetLost() {
-  markerVisible = false;
-  video.pause();
-  videoPlane.setAttribute("visible", false);
-  setControlsEnabled(false);
-  setMessage(scanMessage, "Se perdió la tarjeta. Apunta hacia la tarjeta digital.", false);
-  setMessage(playerStatus, "Video en pausa hasta volver a reconocer la tarjeta.", false);
-}
-
-function waitForScene() {
-  if (scene.hasLoaded) {
-    return Promise.resolve();
-  }
-
-  return new Promise((resolve) => {
-    scene.addEventListener("loaded", resolve, { once: true });
-  });
-}
-
 function waitForVideoMetadata() {
   if (video.readyState >= HTMLMediaElement.HAVE_METADATA) {
     return Promise.resolve();
@@ -178,78 +130,63 @@ function waitForVideoMetadata() {
   });
 }
 
-function getStartErrorMessage(error) {
-  if (error && error.message && error.message.startsWith("No se pudo cargar el video")) {
-    return error.message;
+async function completeSimulatedScan() {
+  scanTimer = null;
+  if (arScreen.hidden) {
+    return;
   }
 
-  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-    return "Este navegador no permite utilizar la cámara. Prueba con una versión reciente de Safari o Chrome.";
+  experienceActive = true;
+  scannerGuide.hidden = true;
+  videoDemo.hidden = false;
+  video.muted = true;
+  video.currentTime = 0;
+  setControlsEnabled(true);
+  setMessage(playerStatus, "Escaneo simulado completado. Iniciando el video.", false);
+
+  try {
+    await video.play();
+    if (!experienceActive) {
+      video.pause();
+      return;
+    }
+    setMessage(playerStatus, "Video en reproducción sin sonido.", false);
+  } catch (error) {
+    if (experienceActive) {
+      setMessage(playerStatus, "El navegador bloqueó la reproducción automática. Pulsa Reproducir.", true);
+    }
+    console.warn("El navegador bloqueó la reproducción automática del video:", error);
   }
 
-  if (error && (error.name === "NotAllowedError" || error.name === "PermissionDeniedError")) {
-    return "No se concedió permiso para utilizar la cámara. Permítelo en el navegador e inténtalo de nuevo.";
+  if (experienceActive) {
+    updatePlayButton();
   }
-
-  if (error && (error.name === "NotFoundError" || error.name === "DevicesNotFoundError")) {
-    return "No se encontró una cámara disponible en este dispositivo.";
-  }
-
-  if (error && (error.name === "NotReadableError" || error.name === "TrackStartError")) {
-    return "No se pudo iniciar la cámara. Cierra otras aplicaciones que la estén usando e inténtalo de nuevo.";
-  }
-
-  return "No se pudo iniciar la experiencia. Comprueba los permisos, la conexión y el archivo targets.mind.";
 }
 
 async function startExperience() {
-  if (starting) {
-    return;
-  }
-
-  if (!window.isSecureContext) {
-    setMessage(welcomeStatus, "La cámara requiere HTTPS. Publica el sitio con HTTPS o pruébalo desde localhost.", true);
-    return;
-  }
-
-  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-    setMessage(welcomeStatus, "Este navegador no admite el acceso necesario a la cámara.", true);
+  if (starting || experienceActive) {
     return;
   }
 
   starting = true;
   startButton.disabled = true;
   exitButton.disabled = true;
-  setMessage(welcomeStatus, "Preparando el video y la cámara…", false);
+  setMessage(welcomeStatus, "Preparando el video para la simulación…", false);
 
   try {
     await waitForVideoMetadata();
-    fitVideoToMarker();
-    await waitForScene();
-
-    mindarSystem = scene.systems["mindar-image-system"];
-    if (!mindarSystem) {
-      throw new Error("MindAR no está disponible. Comprueba la conexión a Internet y vuelve a cargar la página.");
-    }
-
+    experienceActive = false;
     welcomeScreen.hidden = true;
     arScreen.hidden = false;
+    scannerGuide.hidden = false;
+    videoDemo.hidden = true;
     setControlsEnabled(false);
-    setMessage(scanMessage, "Apunta hacia la tarjeta digital", false);
-    await mindarSystem.start();
+    scanTimer = window.setTimeout(completeSimulatedScan, SIMULATED_SCAN_DURATION_MS);
   } catch (error) {
-    if (mindarSystem) {
-      try {
-        await mindarSystem.stop();
-      } catch (stopError) {
-        console.error("No se pudo liberar la cámara después del error:", stopError);
-      }
-    }
-
-    arScreen.hidden = true;
     welcomeScreen.hidden = false;
-    setMessage(welcomeStatus, getStartErrorMessage(error), true);
-    console.error("No se pudo iniciar WebAR:", error);
+    arScreen.hidden = true;
+    setMessage(welcomeStatus, error.message || "No se pudo preparar el video.", true);
+    console.error("No se pudo preparar la simulación:", error);
   } finally {
     starting = false;
     startButton.disabled = false;
@@ -257,38 +194,34 @@ async function startExperience() {
   }
 }
 
-async function exitExperience() {
+function exitExperience() {
+  experienceActive = false;
+  if (scanTimer !== null) {
+    window.clearTimeout(scanTimer);
+    scanTimer = null;
+  }
+
   video.pause();
-  video.currentTime = 0;
+  if (video.readyState > HTMLMediaElement.HAVE_NOTHING) {
+    video.currentTime = 0;
+  }
   video.muted = true;
   updatePlayButton();
   updateSoundButton();
-  markerVisible = false;
-  videoPlane.setAttribute("visible", false);
   setControlsEnabled(false);
-
-  try {
-    if (mindarSystem) {
-      await mindarSystem.stop();
-    }
-  } catch (error) {
-    setMessage(welcomeStatus, "No se pudo detener correctamente la cámara. Cierra esta pestaña para liberarla.", true);
-    console.error("No se pudo detener MindAR:", error);
-  } finally {
-    arScreen.hidden = true;
-    welcomeScreen.hidden = false;
-    startButton.focus();
-  }
+  scannerGuide.hidden = true;
+  videoDemo.hidden = true;
+  arScreen.hidden = true;
+  welcomeScreen.hidden = false;
+  setMessage(welcomeStatus, " .", false);
+  startButton.focus();
 }
 
 startButton.addEventListener("click", startExperience);
 exitButton.addEventListener("click", exitExperience);
 
-target.addEventListener("targetFound", handleTargetFound);
-target.addEventListener("targetLost", handleTargetLost);
-
 playButton.addEventListener("click", async () => {
-  if (!markerVisible) {
+  if (!experienceActive) {
     return;
   }
 
@@ -297,7 +230,7 @@ playButton.addEventListener("click", async () => {
       await video.play();
       setMessage(playerStatus, video.muted ? "Video reproduciéndose sin sonido." : "Video reproduciéndose con sonido.", false);
     } catch (error) {
-      setMessage(playerStatus, "El navegador no pudo reproducir el video. Vuelve a tocar Reproducir.", true);
+      setMessage(playerStatus, "No se pudo reproducir el video. Vuelve a tocar Reproducir.", true);
       console.error("No se pudo reproducir el video:", error);
     }
   } else {
@@ -309,7 +242,7 @@ playButton.addEventListener("click", async () => {
 });
 
 restartButton.addEventListener("click", async () => {
-  if (!markerVisible) {
+  if (!experienceActive) {
     return;
   }
 
@@ -318,31 +251,44 @@ restartButton.addEventListener("click", async () => {
     await video.play();
     setMessage(playerStatus, video.muted ? "Video reiniciado sin sonido." : "Video reiniciado con sonido.", false);
   } catch (error) {
-    setMessage(playerStatus, "No se pudo reiniciar el video. Vuelve a tocar Reproducir.", true);
+    setMessage(playerStatus, "No se pudo reiniciar el video.", true);
     console.error("No se pudo reiniciar el video:", error);
   }
   updatePlayButton();
 });
 
-soundButton.addEventListener("click", () => {
-  if (!markerVisible) {
+soundButton.addEventListener("click", async () => {
+  if (!experienceActive) {
     return;
   }
 
-  video.muted = !video.muted;
+  if (video.muted) {
+    video.muted = false;
+    video.volume = 1;
+    try {
+      await video.play();
+      if (!experienceActive) {
+        video.pause();
+        return;
+      }
+      setMessage(playerStatus, "Sonido activado.", false);
+    } catch (error) {
+      video.muted = true;
+      setMessage(playerStatus, "El navegador no pudo activar el sonido.", true);
+      console.error("No se pudo activar el sonido del video:", error);
+    }
+  } else {
+    video.muted = true;
+    setMessage(playerStatus, "Sonido desactivado.", false);
+  }
+
   updateSoundButton();
-  setMessage(
-    playerStatus,
-    video.muted ? "Sonido desactivado." : "Sonido activado. Si el video está en pausa, toca Reproducir.",
-    false
-  );
 });
 
-video.addEventListener("loadedmetadata", fitVideoToMarker);
 video.addEventListener("play", updatePlayButton);
 video.addEventListener("pause", updatePlayButton);
 video.addEventListener("ended", () => {
-  setMessage(playerStatus, "¡Fin del video! Puedes volver a empezar cuando quieras.", false);
+  setMessage(playerStatus, "Video finalizado. Puedes volver a empezar cuando quieras.", false);
   updatePlayButton();
 });
 video.addEventListener("error", () => {
