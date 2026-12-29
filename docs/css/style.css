@@ -267,10 +267,26 @@ h1 span {
   inset: 0;
   width: 100%;
   height: 100%;
-  background:
-    radial-gradient(ellipse at 50% 45%, rgba(80, 111, 63, 0.3), transparent 40%),
-    radial-gradient(ellipse at 12% 90%, rgba(245, 167, 184, 0.14), transparent 28%),
-    #171b18;
+  background: #171b18;
+}
+
+.ar-scene {
+  position: absolute !important;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.ar-scene canvas {
+  position: absolute;
+  inset: 0;
+  width: 100% !important;
+  height: 100% !important;
+}
+
+.ar-scene .a-enter-vr,
+.ar-scene .a-orientation-modal {
+  display: none !important;
 }
 
 .ar-header {
@@ -322,134 +338,12 @@ h1 span {
   pointer-events: auto;
 }
 
-.scanner-guide {
-  position: absolute;
-  z-index: 1;
-  inset: 48px 0 0;
-  display: grid;
-  place-items: center;
-  pointer-events: none;
-}
-
-.scanner-frame {
-  position: relative;
-  display: grid;
-  width: min(72vw, 350px);
-  height: min(42vh, 250px);
-  min-height: 175px;
-  place-items: center;
-}
-
-.scanner-corner {
-  position: absolute;
-  width: 30px;
-  height: 30px;
-  border-color: #1687ff;
-  border-style: solid;
-  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.55));
-}
-
-.scanner-corner-top-left {
-  top: 0;
-  left: 0;
-  border-width: 3px 0 0 3px;
-  border-radius: 8px 0 0;
-}
-
-.scanner-corner-top-right {
-  top: 0;
-  right: 0;
-  border-width: 3px 3px 0 0;
-  border-radius: 0 8px 0 0;
-}
-
-.scanner-corner-bottom-left {
-  bottom: 0;
-  left: 0;
-  border-width: 0 0 3px 3px;
-  border-radius: 0 0 0 8px;
-}
-
-.scanner-corner-bottom-right {
-  right: 0;
-  bottom: 0;
-  border-width: 0 3px 3px 0;
-  border-radius: 0 0 8px;
-}
-
-.scanner-reference {
-  position: relative;
-  display: grid;
-  width: min(66%, 230px);
-  gap: 5px;
-  overflow: hidden;
-  padding: 7px;
-  border: 1px solid rgba(255, 255, 255, 0.7);
-  border-radius: 9px;
-  background: rgba(255, 255, 255, 0.88);
-  color: #252525;
-  text-align: center;
-  box-shadow: 0 5px 20px rgba(0, 0, 0, 0.2);
-}
-
-.scanner-reference img {
-  display: block;
-  width: 100%;
-  aspect-ratio: 16 / 9;
-  border-radius: 5px;
-  object-fit: cover;
-}
-
-.scan-image {
-  position: relative;
-  overflow: hidden;
-  border-radius: 5px;
-}
-
-.scan-beam {
-  position: absolute;
-  top: 0;
-  right: 0;
-  left: 0;
-  height: 3px;
-  background: #1687ff;
-  box-shadow: 0 0 12px 3px rgba(22, 135, 255, 0.8);
-  animation: scan-sweep 1.35s ease-in-out infinite alternate;
-}
-
-.scanner-reference > span {
-  font-size: 0.72rem;
-  font-weight: 800;
-}
-
-.video-demo {
-  position: absolute;
-  z-index: 2;
-  top: 50%;
-  left: 50%;
-  width: min(88vw, 840px, calc((100vh - 170px) * 16 / 9));
-  aspect-ratio: 16 / 9;
-  overflow: hidden;
-  border: 4px solid rgba(255, 216, 77, 0.9);
-  border-radius: 20px;
-  background: #080808;
-  box-shadow: 0 18px 55px rgba(0, 0, 0, 0.42);
-  transform: translate(-50%, -50%);
-}
-
-.video-demo video {
-  display: block;
-  width: 100%;
-  height: 100%;
-  object-fit: contain;
-}
-
 .player-panel {
   position: absolute;
   z-index: 3;
-  top: max(53px, calc(env(safe-area-inset-top) + 48px));
+  bottom: max(12px, env(safe-area-inset-bottom));
   left: 50%;
-  width: max-content;
+  width: min(620px, calc(100% - 24px));
   max-width: calc(100% - 24px);
   padding: 6px 8px;
   border: 1px solid rgba(255, 255, 255, 0.18);
@@ -493,12 +387,10 @@ h1 span {
 }
 
 .player-status {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip: rect(0, 0, 0, 0);
-  white-space: nowrap;
+  margin: 6px 0 0;
+  color: #fff4d6;
+  font-size: 0.82rem;
+  line-height: 1.35;
 }
 
 @media (max-width: 700px) {
@@ -542,23 +434,7 @@ h1 span {
     padding-left: 68px;
   }
 
-  .scanner-frame {
-    width: min(82vw, 340px);
-    height: min(36vh, 220px);
-  }
-
-  .scanner-reference {
-    width: min(68%, 210px);
-  }
-
-  .video-demo {
-    width: min(90vw, calc((100vh - 190px) * 16 / 9));
-    border-width: 3px;
-    border-radius: 14px;
-  }
-
   .player-panel {
-    top: max(54px, calc(env(safe-area-inset-top) + 48px));
     padding: 5px 6px;
   }
 
@@ -578,17 +454,4 @@ h1 span {
     transition-duration: 0.01ms !important;
   }
 
-  .scan-beam {
-    animation: none;
-  }
-}
-
-@keyframes scan-sweep {
-  from {
-    top: 0;
-  }
-
-  to {
-    top: calc(100% - 3px);
-  }
 }

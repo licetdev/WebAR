@@ -1,7 +1,6 @@
 "use strict";
 
 const PUBLIC_APP_URL = "";
-const SIMULATED_SCAN_DURATION_MS = 8000;
 
 const welcomeScreen = document.querySelector("#welcome-screen");
 const arScreen = document.querySelector("#ar-screen");
@@ -11,16 +10,19 @@ const welcomeStatus = document.querySelector("#welcome-status");
 const qrCodeElement = document.querySelector("#qr-code");
 const qrStatus = document.querySelector("#qr-status");
 const playerStatus = document.querySelector("#player-status");
-const scannerGuide = document.querySelector("#scanner-guide");
-const videoDemo = document.querySelector("#video-demo");
+const arScene = document.querySelector("#ar-scene");
+const targetAnchor = document.querySelector("#target-anchor");
 const playButton = document.querySelector("#play-button");
 const restartButton = document.querySelector("#restart-button");
 const soundButton = document.querySelector("#sound-button");
 const video = document.querySelector("#bee-video");
 
 let starting = false;
-let experienceActive = false;
-let scanTimer = null;
+let scannerStarted = false;
+let targetDetected = false;
+let startAttempt = 0;
+let mindarSystem = null;
+let cancelStartWait = null;
 
 function setMessage(element, message, isError) {
   element.textContent = message;
@@ -79,7 +81,7 @@ function renderWelcomeQr() {
     if (!PUBLIC_APP_URL && isLocalAddress(window.location.hostname)) {
       setMessage(
         qrStatus,
-        "En publicación se usará la dirección pública de esta página. En local, configura PUBLIC_APP_URL para escanear desde otro dispositivo.",
+        "En publicación se usará la dirección pública de esta página. En local, configura PUBLIC_APP_URL para abrirla desde otro dispositivo.",
         true
       );
     } else {
@@ -109,6 +111,9 @@ function waitForVideoMetadata() {
   if (video.readyState >= HTMLMediaElement.HAVE_METADATA) {
     return Promise.resolve();
   }
+  if (video.error) {
+    return Promise.reject(new Error("No se pudo cargar el video MP4. Comprueba que esté publicado en docs/assets/videos."));
+  }
 
   return new Promise((resolve, reject) => {
     const cleanup = () => {
@@ -130,77 +135,175 @@ function waitForVideoMetadata() {
   });
 }
 
-async function completeSimulatedScan() {
-  scanTimer = null;
-  if (arScreen.hidden) {
-    return;
+function waitForSceneLoad() {
+  if (arScene.hasLoaded) {
+    return Promise.resolve();
   }
 
-  experienceActive = true;
-  scannerGuide.hidden = true;
-  videoDemo.hidden = false;
-  video.muted = true;
-  video.currentTime = 0;
-  setControlsEnabled(true);
-  setMessage(playerStatus, "Escaneo simulado completado. Iniciando el video.", false);
+  return new Promise((resolve) => {
+    arScene.addEventListener("loaded", resolve, { once: true });
+  });
+}
 
+async function verifyTargetFile() {
+  let response;
   try {
-    await video.play();
-    if (!experienceActive) {
-      video.pause();
-      return;
-    }
-    setMessage(playerStatus, "Video en reproducción sin sonido.", false);
+    response = await fetch(new URL("targets.mind", window.location.href), { method: "HEAD" });
   } catch (error) {
-    if (experienceActive) {
-      setMessage(playerStatus, "El navegador bloqueó la reproducción automática. Pulsa Reproducir.", true);
-    }
-    console.warn("El navegador bloqueó la reproducción automática del video:", error);
+    throw new Error(`No se pudo cargar targets.mind: ${error.message}`);
   }
-
-  if (experienceActive) {
-    updatePlayButton();
+  if (!response.ok) {
+    throw new Error(`No se encontró targets.mind (HTTP ${response.status}).`);
   }
 }
 
+function waitForMindarReady() {
+  return new Promise((resolve, reject) => {
+    const cleanup = () => {
+      arScene.removeEventListener("arReady", onReady);
+      arScene.removeEventListener("arError", onError);
+      cancelStartWait = null;
+    };
+    const onReady = () => {
+      cleanup();
+      resolve();
+    };
+    const onError = (event) => {
+      cleanup();
+      reject(new Error(event.detail && event.detail.error ? event.detail.error : "MindAR no pudo iniciar la cámara."));
+    };
+    const onCancel = () => {
+      cleanup();
+      reject(new Error("Se canceló el inicio del escaneo."));
+    };
+
+    cancelStartWait = onCancel;
+    arScene.addEventListener("arReady", onReady, { once: true });
+    arScene.addEventListener("arError", onError, { once: true });
+    try {
+      mindarSystem.start();
+    } catch (error) {
+      cleanup();
+      reject(error);
+    }
+  });
+}
+
+function getStartupErrorMessage(error) {
+  const errorName = error && error.name ? error.name : "";
+  const errorDetail = error && error.message ? error.message : (error && error.error ? error.error : "");
+  const errorMessage = errorDetail ? ` ${errorDetail}` : "";
+
+  if (!window.isSecureContext && !isLocalAddress(window.location.hostname)) {
+    return "La cámara requiere una conexión HTTPS segura.";
+  }
+  if (!navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== "function") {
+    return "Este navegador no permite acceder a la cámara. Prueba con un navegador móvil actualizado.";
+  }
+  if (errorName === "NotAllowedError" || errorName === "PermissionDeniedError" || errorName === "SecurityError") {
+    return "No se concedió permiso para usar la cámara. Permítelo en el navegador y vuelve a iniciar.";
+  }
+  if (errorName === "NotFoundError" || errorName === "DevicesNotFoundError") {
+    return "No se encontró una cámara disponible en este dispositivo.";
+  }
+  if (errorName === "NotReadableError" || errorName === "TrackStartError") {
+    return "No se pudo iniciar la cámara. Cierra otras aplicaciones que la estén usando e inténtalo de nuevo.";
+  }
+  if (/VIDEO_FAIL/.test(errorDetail)) {
+    return "No se pudo acceder a la cámara. Comprueba el permiso y que otra aplicación no la esté usando.";
+  }
+  if (/targets\.mind|target|fetch/i.test(errorMessage)) {
+    return `No se pudo cargar el marcador targets.mind.${errorMessage}`;
+  }
+
+  return `No se pudo iniciar el escaneo.${errorMessage}`;
+}
+
 async function startExperience() {
-  if (starting || experienceActive) {
+  if (starting || scannerStarted) {
     return;
   }
 
   starting = true;
+  const currentAttempt = ++startAttempt;
   startButton.disabled = true;
   exitButton.disabled = true;
-  setMessage(welcomeStatus, "Preparando el video para la simulación…", false);
+  setMessage(welcomeStatus, "", false);
 
   try {
+    if (!window.isSecureContext && !isLocalAddress(window.location.hostname)) {
+      throw new Error("La cámara requiere HTTPS.");
+    }
+    if (!navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== "function") {
+      throw new Error("Este navegador no permite acceder a la cámara.");
+    }
+    if (!window.AFRAME) {
+      throw new Error("No se pudo cargar A-Frame. Revisa tu conexión e inténtalo de nuevo.");
+    }
+
+    await verifyTargetFile();
     await waitForVideoMetadata();
-    experienceActive = false;
+    await waitForSceneLoad();
+
+    mindarSystem = arScene.systems["mindar-image-system"];
+    if (!mindarSystem) {
+      throw new Error("No se pudo preparar MindAR para reconocer la portada.");
+    }
+
     welcomeScreen.hidden = true;
     arScreen.hidden = false;
-    scannerGuide.hidden = false;
-    videoDemo.hidden = true;
-    setControlsEnabled(false);
-    scanTimer = window.setTimeout(completeSimulatedScan, SIMULATED_SCAN_DURATION_MS);
-  } catch (error) {
-    welcomeScreen.hidden = false;
-    arScreen.hidden = true;
-    setMessage(welcomeStatus, error.message || "No se pudo preparar el video.", true);
-    console.error("No se pudo preparar la simulación:", error);
-  } finally {
-    starting = false;
-    startButton.disabled = false;
     exitButton.disabled = false;
+    await new Promise((resolve) => window.requestAnimationFrame(resolve));
+    if (typeof arScene.resize === "function") {
+      arScene.resize();
+    }
+    targetDetected = false;
+    setControlsEnabled(false);
+    setMessage(playerStatus, "Permite el acceso a la cámara y apunta hacia la portada de la tarjeta.", false);
+
+    await waitForMindarReady();
+    if (currentAttempt !== startAttempt || arScreen.hidden) {
+      await mindarSystem.stop();
+      return;
+    }
+
+    scannerStarted = true;
+    setMessage(playerStatus, "Cámara activa. Apunta hacia la portada de la tarjeta.", false);
+  } catch (error) {
+    if (currentAttempt === startAttempt) {
+      arScreen.hidden = false;
+      welcomeScreen.hidden = true;
+      setControlsEnabled(false);
+      setMessage(playerStatus, getStartupErrorMessage(error), true);
+      console.error("No se pudo iniciar el escaneo de la portada:", error);
+    }
+  } finally {
+    if (currentAttempt === startAttempt) {
+      starting = false;
+      startButton.disabled = false;
+      exitButton.disabled = false;
+    }
   }
 }
 
-function exitExperience() {
-  experienceActive = false;
-  if (scanTimer !== null) {
-    window.clearTimeout(scanTimer);
-    scanTimer = null;
+async function stopScanner() {
+  if (!scannerStarted || !mindarSystem) {
+    return;
   }
 
+  scannerStarted = false;
+  await mindarSystem.stop();
+}
+
+async function exitExperience() {
+  startAttempt++;
+  starting = false;
+  startButton.disabled = false;
+  exitButton.disabled = false;
+  if (cancelStartWait) {
+    cancelStartWait();
+  }
+  targetDetected = false;
   video.pause();
   if (video.readyState > HTMLMediaElement.HAVE_NOTHING) {
     video.currentTime = 0;
@@ -209,26 +312,72 @@ function exitExperience() {
   updatePlayButton();
   updateSoundButton();
   setControlsEnabled(false);
-  scannerGuide.hidden = true;
-  videoDemo.hidden = true;
+
+  try {
+    await stopScanner();
+  } catch (error) {
+    setMessage(welcomeStatus, "No se pudo detener la cámara correctamente. Cierra esta pestaña para liberarla.", true);
+    console.error("No se pudo detener la cámara:", error);
+  }
+
   arScreen.hidden = true;
   welcomeScreen.hidden = false;
-  setMessage(welcomeStatus, " .", false);
   startButton.focus();
+}
+
+async function handleTargetFound() {
+  targetDetected = true;
+  setControlsEnabled(true);
+  if (video.ended) {
+    video.currentTime = 0;
+  }
+
+  try {
+    await video.play();
+    if (!targetDetected) {
+      video.pause();
+      return;
+    }
+    setMessage(
+      playerStatus,
+      video.muted ? "¡Abejita encontrada! Reproduciendo sin sonido." : "¡Abejita encontrada! Reproduciendo con sonido.",
+      false
+    );
+  } catch (error) {
+    if (targetDetected) {
+      setMessage(playerStatus, "¡Abejita encontrada! Pulsa Reproducir para iniciar el video.", false);
+    }
+    console.warn("El navegador bloqueó la reproducción automática del video:", error);
+  }
+
+  if (targetDetected) {
+    updatePlayButton();
+  }
+}
+
+function handleTargetLost() {
+  targetDetected = false;
+  video.pause();
+  setControlsEnabled(false);
+  setMessage(playerStatus, "No se detecta la portada. Vuelve a apuntar la cámara hacia ella.", false);
 }
 
 startButton.addEventListener("click", startExperience);
 exitButton.addEventListener("click", exitExperience);
+targetAnchor.addEventListener("targetFound", handleTargetFound);
+targetAnchor.addEventListener("targetLost", handleTargetLost);
 
 playButton.addEventListener("click", async () => {
-  if (!experienceActive) {
+  if (!targetDetected) {
     return;
   }
 
   if (video.paused) {
     try {
       await video.play();
-      setMessage(playerStatus, video.muted ? "Video reproduciéndose sin sonido." : "Video reproduciéndose con sonido.", false);
+      if (targetDetected) {
+        setMessage(playerStatus, video.muted ? "Video reproduciéndose sin sonido." : "Video reproduciéndose con sonido.", false);
+      }
     } catch (error) {
       setMessage(playerStatus, "No se pudo reproducir el video. Vuelve a tocar Reproducir.", true);
       console.error("No se pudo reproducir el video:", error);
@@ -242,7 +391,7 @@ playButton.addEventListener("click", async () => {
 });
 
 restartButton.addEventListener("click", async () => {
-  if (!experienceActive) {
+  if (!targetDetected) {
     return;
   }
 
@@ -258,7 +407,7 @@ restartButton.addEventListener("click", async () => {
 });
 
 soundButton.addEventListener("click", async () => {
-  if (!experienceActive) {
+  if (!targetDetected) {
     return;
   }
 
@@ -267,7 +416,7 @@ soundButton.addEventListener("click", async () => {
     video.volume = 1;
     try {
       await video.play();
-      if (!experienceActive) {
+      if (!targetDetected) {
         video.pause();
         return;
       }
@@ -288,12 +437,30 @@ soundButton.addEventListener("click", async () => {
 video.addEventListener("play", updatePlayButton);
 video.addEventListener("pause", updatePlayButton);
 video.addEventListener("ended", () => {
-  setMessage(playerStatus, "Video finalizado. Puedes volver a empezar cuando quieras.", false);
+  setMessage(playerStatus, "Video finalizado. Puedes volver a empezar mientras la portada siga detectada.", false);
   updatePlayButton();
 });
 video.addEventListener("error", () => {
   setControlsEnabled(false);
   setMessage(playerStatus, "No se encontró o no se pudo leer el video MP4.", true);
+});
+
+arScene.addEventListener("arError", (event) => {
+  setMessage(playerStatus, getStartupErrorMessage(event.detail), true);
+});
+arScene.addEventListener("arReady", () => {
+  scannerStarted = true;
+  if (arScreen.hidden) {
+    stopScanner().catch((error) => {
+      console.error("No se pudo liberar la cámara después de cancelar el inicio:", error);
+    });
+  }
+});
+
+window.addEventListener("pagehide", () => {
+  stopScanner().catch((error) => {
+    console.error("No se pudo liberar la cámara al cerrar la página:", error);
+  });
 });
 
 video.muted = true;
